@@ -16,7 +16,7 @@ npm run build
 npm run preview
 ```
 
-Vite writes the static production site to `dist/`. Deploy this directory to Cloudflare Pages; no server runtime or Node APIs are required in the deployed app.
+Vite writes the static production site to `dist/`. The `wrangler.jsonc` configuration deploys this directory as Cloudflare Workers static assets: exact files are served before the SPA fallback, and unknown paths fall back to `index.html`. Deploy with Wrangler using `npx wrangler deploy`. The sitemap and robots file have explicit XML and plain-text content types.
 
 ## Features
 
