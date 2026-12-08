@@ -44,6 +44,14 @@ function readStorage(key, fallback) {
   }
 }
 
+function readDarkMode() {
+  try {
+    return localStorage.getItem('rajaazhar-dark-mode') === 'true';
+  } catch {
+    return false;
+  }
+}
+
 function getHijriDate(date) {
   try {
     const parts = HIJRI_PARTS_FORMATTER.formatToParts(date);
@@ -134,7 +142,7 @@ function App() {
   const [compassError, setCompassError] = useState('');
   const [reminderIndex, setReminderIndex] = useState(0);
   const [kalamIndex, setKalamIndex] = useState(0);
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rajaazhar-dark-mode') === 'true');
+  const [darkMode, setDarkMode] = useState(readDarkMode);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
   const intervalRef = useRef(null);
@@ -179,13 +187,16 @@ function App() {
     }
   }, []);
 
-  const requestLocation = useCallback(() => {
+  const requestLocation = useCallback((forQibla = false) => {
     if (!navigator.geolocation) {
-      setPrayerError('Location is not supported by this browser. Search for your city instead.');
+      const message = 'Location is not supported by this browser. Search for your city instead.';
+      setPrayerError(message);
+      if (forQibla) setCompassError(message);
       return;
     }
     setLocationBusy(true);
     setPrayerError('');
+    if (forQibla) setCompassError('');
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         setLocationBusy(false);
@@ -194,9 +205,14 @@ function App() {
       (error) => {
         setLocationBusy(false);
         const message = error.code === error.PERMISSION_DENIED
-          ? 'Location permission was denied. Search for your city to see prayer times.'
-          : 'We could not determine your location. Search for your city to see prayer times.';
+          ? forQibla
+            ? 'Location permission was denied. Search for a city under Prayer times to calculate Qibla.'
+            : 'Location permission was denied. Search for your city to see prayer times.'
+          : forQibla
+            ? 'We could not determine your location. Search for a city under Prayer times to calculate Qibla.'
+            : 'We could not determine your location. Search for your city to see prayer times.';
         setPrayerError(message);
+        if (forQibla) setCompassError(message);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 },
     );
@@ -211,10 +227,37 @@ function App() {
     }
     setLoadingPrayer(true);
     setPrayerError('');
-    const params = new URLSearchParams({ city: cityName, method: '2' });
-    if (country.trim()) params.set('country', country.trim());
     try {
-      const response = await fetch(`https://api.aladhan.com/v1/timingsByCity?${params}`);
+      let response;
+      if (country.trim()) {
+        const params = new URLSearchParams({ city: cityName, country: country.trim(), method: '2' });
+        response = await fetch(`https://api.aladhan.com/v1/timingsByCity?${params}`);
+      } else {
+        const params = new URLSearchParams({ name: cityName, count: '1', language: 'en', format: 'json' });
+        const geocodingResponse = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
+        if (!geocodingResponse.ok) throw new Error('City search is temporarily unavailable. Please try again.');
+        const geocodingResult = await geocodingResponse.json();
+        const match = geocodingResult.results?.[0];
+        if (!match) throw new Error('We could not find that city. Check the spelling or add its country.');
+        const timingParams = new URLSearchParams({
+          latitude: String(match.latitude),
+          longitude: String(match.longitude),
+          method: '2',
+        });
+        response = await fetch(`https://api.aladhan.com/v1/timings?${timingParams}`);
+        if (response.ok) {
+          const result = await response.json();
+          if (result.code !== 200 || !result.data?.timings) throw new Error('Prayer times could not be loaded for that city.');
+          setLocation({ latitude: Number(match.latitude), longitude: Number(match.longitude) });
+          setLocationLabel([match.name, match.country].filter(Boolean).join(', '));
+          setBearing(getBearing(Number(match.latitude), Number(match.longitude)));
+          setDistance(getDistance(Number(match.latitude), Number(match.longitude)));
+          setPrayerTimes(result.data.timings);
+          setPrayerDate(result.data.date?.hijri || null);
+          setNextPrayer(null);
+          return;
+        }
+      }
       if (!response.ok) throw new Error('Prayer times are temporarily unavailable. Please try again.');
       const result = await response.json();
       if (result.code !== 200 || !result.data?.timings) throw new Error('We could not find prayer times for that city. Check the spelling and try again.');
@@ -429,7 +472,7 @@ function App() {
               <div className="prayer-main-card">
                 <div className="prayer-topline">
                   <div><div className="card-kicker"><span className="kicker-icon"><Sun size={15} /></span> TODAY’S PRAYERS</div><h3>{locationLabel || 'Your daily prayer times'}</h3><span className="prayer-date">{formattedDate}</span></div>
-                  <button className="location-button" onClick={requestLocation} disabled={locationBusy}>{locationBusy ? <span className="spinner" /> : <LocateFixed size={15} />} {locationBusy ? 'Finding you…' : 'Use my location'}</button>
+                  <button className="location-button" onClick={() => requestLocation()} disabled={locationBusy}>{locationBusy ? <span className="spinner" /> : <LocateFixed size={15} />} {locationBusy ? 'Finding you…' : 'Use my location'}</button>
                 </div>
                 <form className="city-form" onSubmit={searchCity}>
                   <div className="search-field"><Search size={16} /><input value={city} onChange={(event) => setCity(event.target.value)} placeholder="Search any city" aria-label="Search city" /></div>
@@ -471,7 +514,7 @@ function App() {
                   <span className="stats-divider" />
                   <div><span>DISTANCE TO MAKKAH</span><strong>{distance !== null ? `${Math.round(distance).toLocaleString()} <small>km</small>` : '— <small>km</small>'}</strong><small>great-circle distance</small></div>
                 </div>
-                <button className="button button-green compass-button" onClick={location ? enableCompass : requestLocation}><LocateFixed size={16} /> {location ? 'Enable live compass' : 'Find my Qibla'} <ArrowRight size={15} /></button>
+                <button className="button button-green compass-button" onClick={location ? enableCompass : () => requestLocation(true)} disabled={locationBusy}>{locationBusy ? <span className="spinner" /> : <LocateFixed size={16} />} {locationBusy ? 'Finding your location…' : location ? 'Enable live compass' : 'Find my Qibla'} <ArrowRight size={15} /></button>
                 {compassError && <p className="compass-message" role="status">{compassError}</p>}
                 {locationLabel && <span className="qibla-location"><MapPin size={13} /> {locationLabel}</span>}
               </div>
