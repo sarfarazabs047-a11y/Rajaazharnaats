@@ -24,6 +24,7 @@ Vite writes the static production site to `dist/`. The `wrangler.jsonc` configur
 - Daily prayer times from Aladhan, using browser geolocation or Open-Meteo city search, with a Karachi default, saved location, major-city fallbacks, countdowns, and optional browser notifications.
 - Qibla bearing and great-circle distance calculations from the selected location, with a static direction display and optional permission-based device compass support.
 - Azhar Raja kalam highlights, a Hijri calendar with upcoming dates, and rotating hadith and sunnah reminders.
+- Static, search-friendly guides to prayer-time calculations, Qibla direction, naats, and the Qur'anic history of the Qibla.
 - Responsive layout, persisted light/dark theme, and Cloudflare Pages security headers.
 
 Prayer-time and city-search features require an internet connection to the Aladhan and Open-Meteo APIs. Geolocation and device-compass permissions require a secure context (HTTPS or localhost). Browser notifications require notification permission.
