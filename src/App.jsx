@@ -450,6 +450,15 @@ function App() {
           <a onClick={() => setMobileMenu(false)} href="#prayer">Prayer times</a>
           <a onClick={() => setMobileMenu(false)} href="#qibla">Qibla</a>
           <a onClick={() => setMobileMenu(false)} href="#daily">Daily inspiration</a>
+          <details className="nav-guides">
+            <summary>Guides <ChevronDown size={13} /></summary>
+            <div className="nav-guides-menu">
+              <a onClick={() => setMobileMenu(false)} href="/guides/prayer-times">Prayer times guide</a>
+              <a onClick={() => setMobileMenu(false)} href="/guides/qibla-direction">Qibla direction guide</a>
+              <a onClick={() => setMobileMenu(false)} href="/guides/naats">Naats guide</a>
+              <a onClick={() => setMobileMenu(false)} href="/guides/islamic-history">Islamic history</a>
+            </div>
+          </details>
         </nav>
         <div className="header-actions">
           <button className="icon-button theme-toggle" onClick={() => setDarkMode((value) => !value)} aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`}>
