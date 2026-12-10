@@ -568,7 +568,7 @@ function App() {
                 <div className="qibla-stats">
                   <div><span>BEARING</span><strong>{bearing !== null ? `${Math.round(bearing)}° ${getBearingDirection(bearing)}` : '—°'}</strong><small>from true north</small></div>
                   <span className="stats-divider" />
-                  <div><span>DISTANCE TO MAKKAH</span><strong>{distance !== null ? `${Math.round(distance).toLocaleString()} <small>km</small>` : '— <small>km</small>'}</strong><small>great-circle distance</small></div>
+                  <div><span>DISTANCE TO MAKKAH</span><strong>{distance !== null ? Math.round(distance).toLocaleString() : '—'} <small>km</small></strong><small>great-circle distance</small></div>
                 </div>
                 <button className="button button-green compass-button" onClick={enableCompass}><Compass size={16} /> Enable Compass / Calibrate <ArrowRight size={15} /></button>
                 {compassError && <p className="compass-message" role="status">{compassError}</p>}
