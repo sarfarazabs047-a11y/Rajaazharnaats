@@ -446,6 +446,8 @@ function App() {
           <span className="brand-name">raja<span>azhar</span><small>ISLAMIC COMPANION</small></span>
         </a>
         <nav className={`main-nav ${mobileMenu ? 'nav-open' : ''}`} aria-label="Main navigation">
+          <a onClick={() => setMobileMenu(false)} href="#home">Home</a>
+          <a onClick={() => setMobileMenu(false)} href="#about">About</a>
           <details className="nav-guides">
             <summary>Guides <ChevronDown size={13} /></summary>
             <div className="nav-guides-menu">
@@ -627,7 +629,7 @@ function App() {
 
       <footer className="site-footer">
         <div className="footer-main">
-          <div className="footer-about"><a className="brand footer-brand" href="#home"><span className="brand-mark"><Moon size={20} /></span><span className="brand-name">raja<span>azhar</span><small>ISLAMIC COMPANION</small></span></a><p>A little space for prayer, remembrance, and the things that bring us closer.</p><span className="official-note"><Check size={14} /> Official companion to RajaAzhar.com</span></div>
+          <div className="footer-about" id="about"><a className="brand footer-brand" href="#home"><span className="brand-mark"><Moon size={20} /></span><span className="brand-name">raja<span>azhar</span><small>ISLAMIC COMPANION</small></span></a><p>A little space for prayer, remembrance, and the things that bring us closer.</p><span className="official-note"><Check size={14} /> Official companion to RajaAzhar.com</span></div>
           <div className="footer-links"><h4>EXPLORE</h4><a href="/guides/prayer-times">Prayer times guide</a><a href="/guides/qibla-direction">Qibla direction guide</a><a href="/guides/naats">About naats</a><a href="/guides/islamic-history">Islamic history</a><a href={`${OFFICIAL}/audio-naats/`} target="_blank" rel="noreferrer">Audio Naats <ExternalLink size={12} /></a><a href={`${OFFICIAL}/video-naats/`} target="_blank" rel="noreferrer">Video Naats <ExternalLink size={12} /></a><a href={`${OFFICIAL}/naat-lyrics/`} target="_blank" rel="noreferrer">Naat Lyrics <ExternalLink size={12} /></a></div>
           <div className="footer-links"><h4>MORE FROM RAJA AZHAR</h4><a href={`${OFFICIAL}/`} target="_blank" rel="noreferrer">Islamic Calendar <ExternalLink size={12} /></a><a href={`${OFFICIAL}/contact/`} target="_blank" rel="noreferrer">Book an Event <ExternalLink size={12} /></a><a href="mailto:support@rajaazhar.com">Get in touch <ArrowRight size={13} /></a></div>
           <div className="footer-contact"><span className="contact-icon"><Heart size={17} /></span><span><small>HERE TO HELP</small><a href="mailto:support@rajaazhar.com">support@rajaazhar.com</a></span></div>
