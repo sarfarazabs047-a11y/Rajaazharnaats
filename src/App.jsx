@@ -446,10 +446,6 @@ function App() {
           <span className="brand-name">raja<span>azhar</span><small>ISLAMIC COMPANION</small></span>
         </a>
         <nav className={`main-nav ${mobileMenu ? 'nav-open' : ''}`} aria-label="Main navigation">
-          <a onClick={() => setMobileMenu(false)} href="#tasbeeh">Tasbeeh</a>
-          <a onClick={() => setMobileMenu(false)} href="#prayer">Prayer times</a>
-          <a onClick={() => setMobileMenu(false)} href="#qibla">Qibla</a>
-          <a onClick={() => setMobileMenu(false)} href="#daily">Daily inspiration</a>
           <details className="nav-guides">
             <summary>Guides <ChevronDown size={13} /></summary>
             <div className="nav-guides-menu">
