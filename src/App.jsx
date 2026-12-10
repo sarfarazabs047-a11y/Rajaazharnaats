@@ -7,6 +7,16 @@ import {
 
 const OFFICIAL = 'https://www.rajaazhar.com';
 const KAABA = { latitude: 21.4225, longitude: 39.8262 };
+const DEFAULT_LOCATION = { latitude: 24.8607, longitude: 67.0011, label: 'Karachi, Pakistan' };
+const CITY_FALLBACKS = [
+  { name: 'Karachi', country: 'Pakistan', latitude: 24.8607, longitude: 67.0011 },
+  { name: 'Lahore', country: 'Pakistan', latitude: 31.5204, longitude: 74.3587 },
+  { name: 'Islamabad', country: 'Pakistan', latitude: 33.6844, longitude: 73.0479 },
+  { name: 'Makkah', country: 'Saudi Arabia', latitude: 21.3891, longitude: 39.8579 },
+  { name: 'Madinah', country: 'Saudi Arabia', latitude: 24.4672, longitude: 39.6024 },
+  { name: 'London', country: 'United Kingdom', latitude: 51.5072, longitude: -0.1276 },
+  { name: 'New York', country: 'United States', latitude: 40.7128, longitude: -74.006 },
+];
 const PRAYERS = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 const DHIKR = ['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar', 'Durood Sharif', 'Custom'];
 const TARGETS = [33, 99, 100, 0];
@@ -52,6 +62,26 @@ function readDarkMode() {
   }
 }
 
+function readPrayerLocation() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('rajaazhar-prayer-location') || 'null');
+    if (Number.isFinite(saved?.latitude) && Number.isFinite(saved?.longitude)
+      && saved.latitude >= -90 && saved.latitude <= 90
+      && saved.longitude >= -180 && saved.longitude <= 180) {
+      return {
+        coordinates: { latitude: saved.latitude, longitude: saved.longitude },
+        label: typeof saved.label === 'string' && saved.label ? saved.label : DEFAULT_LOCATION.label,
+      };
+    }
+  } catch {
+    // Use the default location when stored data is missing or invalid.
+  }
+  return {
+    coordinates: { latitude: DEFAULT_LOCATION.latitude, longitude: DEFAULT_LOCATION.longitude },
+    label: DEFAULT_LOCATION.label,
+  };
+}
+
 function getHijriDate(date) {
   try {
     const parts = HIJRI_PARTS_FORMATTER.formatToParts(date);
@@ -95,9 +125,13 @@ function getBearing(latitude, longitude) {
   const lat1 = latitude * Math.PI / 180;
   const lat2 = KAABA.latitude * Math.PI / 180;
   const deltaLongitude = (KAABA.longitude - longitude) * Math.PI / 180;
-  const y = Math.sin(deltaLongitude);
-  const x = Math.cos(lat1) * Math.tan(lat2) - Math.sin(lat1) * Math.cos(deltaLongitude);
+  const y = Math.sin(deltaLongitude) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLongitude);
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function getBearingDirection(bearing) {
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(bearing / 45) % 8];
 }
 
 function getDistance(latitude, longitude) {
@@ -117,6 +151,7 @@ function SectionHeading({ eyebrow, title, description, id }) {
 }
 
 function App() {
+  const initialLocation = useMemo(() => readPrayerLocation(), []);
   const savedTasbeeh = useMemo(() => readStorage('rajaazhar-tasbeeh', {
     dhikr: 'SubhanAllah', customDhikr: '', target: 33, count: 0,
   }), []);
@@ -124,8 +159,8 @@ function App() {
   const [customDhikr, setCustomDhikr] = useState(savedTasbeeh.customDhikr);
   const [target, setTarget] = useState(Number(savedTasbeeh.target) || 33);
   const [count, setCount] = useState(Number(savedTasbeeh.count) || 0);
-  const [location, setLocation] = useState(null);
-  const [locationLabel, setLocationLabel] = useState('');
+  const [location, setLocation] = useState(initialLocation.coordinates);
+  const [locationLabel, setLocationLabel] = useState(initialLocation.label);
   const [prayerTimes, setPrayerTimes] = useState(null);
   const [prayerDate, setPrayerDate] = useState(null);
   const [loadingPrayer, setLoadingPrayer] = useState(false);
@@ -139,6 +174,7 @@ function App() {
   const [bearing, setBearing] = useState(null);
   const [distance, setDistance] = useState(null);
   const [heading, setHeading] = useState(null);
+  const [compassEnabled, setCompassEnabled] = useState(false);
   const [compassError, setCompassError] = useState('');
   const [reminderIndex, setReminderIndex] = useState(0);
   const [kalamIndex, setKalamIndex] = useState(0);
@@ -146,6 +182,7 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
   const intervalRef = useRef(null);
+  const prayerRequestRef = useRef(0);
   const currentReminder = REMINDERS[reminderIndex];
 
   useEffect(() => {
@@ -161,7 +198,20 @@ function App() {
     localStorage.setItem('rajaazhar-prayer-alerts', JSON.stringify({ enabled: notifications, prayers: alertPrayers }));
   }, [notifications, alertPrayers]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('rajaazhar-prayer-location', JSON.stringify({
+        ...location,
+        label: locationLabel,
+      }));
+    } catch {
+      setPrayerError('Your location could not be saved in this browser.');
+    }
+  }, [location, locationLabel]);
+
   const loadPrayerTimes = useCallback(async (coordinates, label) => {
+    const requestId = prayerRequestRef.current + 1;
+    prayerRequestRef.current = requestId;
     setLoadingPrayer(true);
     setPrayerError('');
     setLocation(coordinates);
@@ -170,22 +220,28 @@ function App() {
     setDistance(getDistance(coordinates.latitude, coordinates.longitude));
     const date = new Date();
     const dateString = `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
-    const url = `https://api.aladhan.com/v1/timings/${dateString}?latitude=${coordinates.latitude}&longitude=${coordinates.longitude}&method=2`;
+    const url = `https://api.aladhan.com/v1/timings/${dateString}?latitude=${coordinates.latitude}&longitude=${coordinates.longitude}&method=3`;
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error('Prayer times are temporarily unavailable. Please try again.');
       const result = await response.json();
       if (result.code !== 200 || !result.data?.timings) throw new Error('Prayer times could not be loaded for this location.');
+      if (requestId !== prayerRequestRef.current) return;
       setPrayerTimes(result.data.timings);
       setPrayerDate(result.data.date?.hijri || null);
       setNextPrayer(null);
     } catch (error) {
+      if (requestId !== prayerRequestRef.current) return;
       setPrayerError(error.message || 'Could not load prayer times. Check your connection and try again.');
       setPrayerTimes(null);
     } finally {
-      setLoadingPrayer(false);
+      if (requestId === prayerRequestRef.current) setLoadingPrayer(false);
     }
   }, []);
+
+  useEffect(() => {
+    loadPrayerTimes(initialLocation.coordinates, initialLocation.label);
+  }, [initialLocation, loadPrayerTimes]);
 
   const requestLocation = useCallback((forQibla = false) => {
     if (!navigator.geolocation) {
@@ -227,52 +283,39 @@ function App() {
     }
     setLoadingPrayer(true);
     setPrayerError('');
+    let prayerLoadStarted = false;
     try {
-      let response;
-      if (country.trim()) {
-        const params = new URLSearchParams({ city: cityName, country: country.trim(), method: '2' });
-        response = await fetch(`https://api.aladhan.com/v1/timingsByCity?${params}`);
-      } else {
-        const params = new URLSearchParams({ name: cityName, count: '1', language: 'en', format: 'json' });
+      let match;
+      let geocodingError = null;
+      try {
+        const params = new URLSearchParams({ name: cityName, count: '10', language: 'en', format: 'json' });
         const geocodingResponse = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
-        if (!geocodingResponse.ok) throw new Error('City search is temporarily unavailable. Please try again.');
+        if (!geocodingResponse.ok) throw new Error('City search is temporarily unavailable.');
         const geocodingResult = await geocodingResponse.json();
-        const match = geocodingResult.results?.[0];
-        if (!match) throw new Error('We could not find that city. Check the spelling or add its country.');
-        const timingParams = new URLSearchParams({
-          latitude: String(match.latitude),
-          longitude: String(match.longitude),
-          method: '2',
-        });
-        response = await fetch(`https://api.aladhan.com/v1/timings?${timingParams}`);
-        if (response.ok) {
-          const result = await response.json();
-          if (result.code !== 200 || !result.data?.timings) throw new Error('Prayer times could not be loaded for that city.');
-          setLocation({ latitude: Number(match.latitude), longitude: Number(match.longitude) });
-          setLocationLabel([match.name, match.country].filter(Boolean).join(', '));
-          setBearing(getBearing(Number(match.latitude), Number(match.longitude)));
-          setDistance(getDistance(Number(match.latitude), Number(match.longitude)));
-          setPrayerTimes(result.data.timings);
-          setPrayerDate(result.data.date?.hijri || null);
-          setNextPrayer(null);
-          return;
-        }
+        const results = geocodingResult.results || [];
+        match = country.trim()
+          ? results.find((result) => result.country?.toLowerCase().includes(country.trim().toLowerCase()))
+          : results[0];
+      } catch (error) {
+        geocodingError = error;
       }
-      if (!response.ok) throw new Error('Prayer times are temporarily unavailable. Please try again.');
-      const result = await response.json();
-      if (result.code !== 200 || !result.data?.timings) throw new Error('We could not find prayer times for that city. Check the spelling and try again.');
-      const { latitude, longitude } = result.data.meta;
-      setLocation({ latitude: Number(latitude), longitude: Number(longitude) });
-      setLocationLabel([cityName, country.trim()].filter(Boolean).join(', '));
-      setBearing(getBearing(Number(latitude), Number(longitude)));
-      setDistance(getDistance(Number(latitude), Number(longitude)));
-      setPrayerTimes(result.data.timings);
-      setPrayerDate(result.data.date?.hijri || null);
-      setNextPrayer(null);
+      if (!match) {
+        const normalizedCity = cityName.toLowerCase();
+        const normalizedCountry = country.trim().toLowerCase();
+        match = CITY_FALLBACKS.find((item) => item.name.toLowerCase() === normalizedCity
+          && (!normalizedCountry || item.country.toLowerCase().includes(normalizedCountry)));
+      }
+      if (!match && geocodingError) throw new Error('City search is temporarily unavailable. Try one of the suggested major cities.');
+      if (!match) throw new Error('We could not find that city. Check the spelling or add its country.');
+      prayerLoadStarted = true;
+      await loadPrayerTimes(
+        { latitude: Number(match.latitude), longitude: Number(match.longitude) },
+        [match.name, match.country].filter(Boolean).join(', '),
+      );
     } catch (error) {
       setPrayerError(error.message || 'Could not find prayer times. Check your connection and try again.');
     } finally {
-      setLoadingPrayer(false);
+      if (!prayerLoadStarted) setLoadingPrayer(false);
     }
   };
 
@@ -325,10 +368,16 @@ function App() {
   }, [increment]);
 
   useEffect(() => {
-    if (!location) return undefined;
+    if (!location || !compassEnabled) return undefined;
     const onOrientation = (event) => {
-      const angle = event.webkitCompassHeading ?? (typeof event.alpha === 'number' ? (360 - event.alpha) % 360 : null);
-      if (angle !== null) setHeading(angle);
+      const compassHeading = event.webkitCompassHeading;
+      const isAbsolute = event.type === 'deviceorientationabsolute' || event.absolute === true;
+      const angle = typeof compassHeading === 'number'
+        ? compassHeading
+        : isAbsolute && typeof event.alpha === 'number'
+          ? (360 - event.alpha) % 360
+          : null;
+      if (angle !== null && Number.isFinite(angle)) setHeading((angle + 360) % 360);
     };
     window.addEventListener('deviceorientationabsolute', onOrientation);
     window.addEventListener('deviceorientation', onOrientation);
@@ -336,23 +385,30 @@ function App() {
       window.removeEventListener('deviceorientationabsolute', onOrientation);
       window.removeEventListener('deviceorientation', onOrientation);
     };
-  }, [location]);
+  }, [location, compassEnabled]);
 
   const enableCompass = async () => {
     setCompassError('');
     if (typeof DeviceOrientationEvent === 'undefined') {
-      setCompassError('A device compass is not available in this browser.');
+      setCompassError('A device compass is not available here. The static Qibla direction remains accurate.');
       return;
     }
     if (typeof DeviceOrientationEvent.requestPermission === 'function') {
       try {
         const permission = await DeviceOrientationEvent.requestPermission();
-        if (permission !== 'granted') setCompassError('Compass permission was not granted.');
+        if (permission === 'granted') {
+          setCompassEnabled(true);
+          setHeading(null);
+        } else {
+          setCompassError('Compass permission was not granted. The static Qibla direction remains accurate.');
+        }
       } catch {
-        setCompassError('Could not access your device compass.');
+        setCompassError('Could not access your device compass. The static Qibla direction remains accurate.');
       }
     } else {
-      setCompassError('Move your phone in a figure-eight to calibrate its compass.');
+      setCompassEnabled(true);
+      setHeading(null);
+      setCompassError('If your device has a compass, move it in a figure-eight to calibrate.');
     }
   };
 
@@ -475,7 +531,7 @@ function App() {
                   <button className="location-button" onClick={() => requestLocation()} disabled={locationBusy}>{locationBusy ? <span className="spinner" /> : <LocateFixed size={15} />} {locationBusy ? 'Finding you…' : 'Use my location'}</button>
                 </div>
                 <form className="city-form" onSubmit={searchCity}>
-                  <div className="search-field"><Search size={16} /><input value={city} onChange={(event) => setCity(event.target.value)} placeholder="Search any city" aria-label="Search city" /></div>
+                  <div className="search-field"><Search size={16} /><input list="major-cities" value={city} onChange={(event) => setCity(event.target.value)} placeholder="Search any city" aria-label="Search city" /><datalist id="major-cities">{CITY_FALLBACKS.map((item) => <option key={item.name} value={item.name}>{item.country}</option>)}</datalist></div>
                   <input className="country-input" value={country} onChange={(event) => setCountry(event.target.value)} placeholder="Country (optional)" aria-label="Country" />
                   <button className="search-button" type="submit" disabled={loadingPrayer}>{loadingPrayer ? 'Loading…' : 'Find times'} <ArrowRight size={15} /></button>
                 </form>
@@ -508,13 +564,13 @@ function App() {
               <div className="qibla-info">
                 <div className="card-kicker"><span className="kicker-icon"><Compass size={15} /></span> YOUR QIBLA DIRECTION</div>
                 <h3>Wherever you are,<br /><em>face the same way.</em></h3>
-                <p>Allow location access to calculate the precise bearing to the Kaaba in Makkah.</p>
+                <p>The direction is calculated from your selected location. Enable your device compass for live alignment.</p>
                 <div className="qibla-stats">
-                  <div><span>BEARING</span><strong>{bearing !== null ? `${Math.round(bearing)}°` : '—°'}</strong><small>from true north</small></div>
+                  <div><span>BEARING</span><strong>{bearing !== null ? `${Math.round(bearing)}° ${getBearingDirection(bearing)}` : '—°'}</strong><small>from true north</small></div>
                   <span className="stats-divider" />
                   <div><span>DISTANCE TO MAKKAH</span><strong>{distance !== null ? `${Math.round(distance).toLocaleString()} <small>km</small>` : '— <small>km</small>'}</strong><small>great-circle distance</small></div>
                 </div>
-                <button className="button button-green compass-button" onClick={location ? enableCompass : () => requestLocation(true)} disabled={locationBusy}>{locationBusy ? <span className="spinner" /> : <LocateFixed size={16} />} {locationBusy ? 'Finding your location…' : location ? 'Enable live compass' : 'Find my Qibla'} <ArrowRight size={15} /></button>
+                <button className="button button-green compass-button" onClick={enableCompass}><Compass size={16} /> Enable Compass / Calibrate <ArrowRight size={15} /></button>
                 {compassError && <p className="compass-message" role="status">{compassError}</p>}
                 {locationLabel && <span className="qibla-location"><MapPin size={13} /> {locationLabel}</span>}
               </div>
@@ -526,7 +582,7 @@ function App() {
                   <div className="compass-needle" style={{ transform: `translate(-50%, -50%) rotate(${qiblaRotation}deg)` }}><span className="needle-top"><Crosshair size={25} /></span><span className="needle-bottom" /></div>
                   <div className="compass-center"><span>✦</span></div>
                 </div>
-                <div className="compass-caption"><span className="compass-caption-dot" /> {heading !== null ? 'LIVE DEVICE COMPASS' : 'DIRECTION TO MAKKAH'}</div>
+                <div className="compass-caption"><span className="compass-caption-dot" /> {heading !== null ? 'LIVE DEVICE COMPASS' : bearing !== null ? `QIBLA ${Math.round(bearing)}° ${getBearingDirection(bearing)} FROM NORTH` : 'DIRECTION TO MAKKAH'}</div>
               </div>
             </div>
           </section>
